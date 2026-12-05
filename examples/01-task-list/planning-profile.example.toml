@@ -1,0 +1,15 @@
+# Example planning profile for `forgia skill`.
+# Copy these tables into your USER config, never into a repository:
+#   $XDG_CONFIG_HOME/forgia/config.toml  (or ~/.config/forgia/config.toml)
+# A [planning] table inside a project's .forgia/config.toml is ignored.
+# This file contains placeholders only. Adjust the values to your own harness.
+
+[planning]
+default_profile = "architect"
+timeout_seconds = 900
+
+[planning.profiles.architect]
+adapter = "claude"
+command = "claude"
+model = "<YOUR_MODEL>"
+inherit_provider_env = false

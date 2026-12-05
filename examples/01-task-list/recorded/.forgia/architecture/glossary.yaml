@@ -1,0 +1,5 @@
+terms:
+  - term: Task
+    meaning: A titled item on the list with a number and a status of open or done.
+  - term: Task file
+    meaning: The JSON file in the user's home directory that stores every task.

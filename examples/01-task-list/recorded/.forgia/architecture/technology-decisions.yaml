@@ -1,0 +1,13 @@
+decisions:
+  - id: TD-001
+    title: Store tasks in a single JSON file
+    status: accepted
+    date: "2026-01-15"
+    context: The tool is single-user and offline, and the list is small.
+    decision: Keep all tasks in one JSON file and rewrite it atomically on every change.
+    alternatives:
+      - SQLite database
+      - Plain text file with one task per line
+    consequences:
+      - No query engine, so every command loads the whole file.
+      - The file is easy to inspect, back up and edit by hand.

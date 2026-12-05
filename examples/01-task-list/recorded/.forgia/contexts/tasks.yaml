@@ -1,0 +1,22 @@
+name: tasks
+responsibilities:
+  - add, list, complete and remove tasks
+  - assign each task a stable number that is not reused after removal
+  - persist the list to the task file without corrupting it
+ubiquitous_language:
+  - term: Open
+    meaning: A task that has not been completed yet.
+  - term: Done
+    meaning: A task the user has marked as completed.
+interfaces:
+  - with: command-line
+    protocol: cli
+    contract: add, list, done and rm commands described in BRIEF.md
+    direction: inbound
+dependencies:
+  depends_on: []
+  depended_by: []
+status:
+  reviewed: false
+  fd_created: true
+  fd_completed: false

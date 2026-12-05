@@ -1,0 +1,17 @@
+name: Tasks
+description: A single-user command-line tool that keeps a personal task list in a local file.
+actors:
+  - name: User
+    type: person
+    description: Person who manages a personal task list from a terminal.
+    interactions:
+      - target: Tasks CLI
+        protocol: cli
+        description: Adds, lists, completes and removes tasks.
+  - name: Local filesystem
+    type: system
+    description: Holds the JSON file where the task list is stored.
+    interactions:
+      - target: Tasks CLI
+        protocol: file
+        description: Provides read and write access to the task file.

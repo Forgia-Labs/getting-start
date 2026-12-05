@@ -1,0 +1,12 @@
+containers:
+  - name: Tasks CLI
+    technology: Go
+    description: Single executable that parses commands and applies them to the task list.
+    bounded_context: tasks
+    ports: []
+    depends_on: [Task file]
+  - name: Task file
+    technology: JSON file
+    description: One JSON document in the user's home directory that stores all tasks.
+    ports: []
+    depends_on: []

@@ -1,0 +1,11 @@
+attributes:
+  - name: performance
+    description: Time to load and print the list.
+    target: up to 1000 tasks load and print in under 100 ms
+    priority: medium
+    rationale: A command-line tool should feel instant.
+  - name: durability
+    description: A failed write must not corrupt the task file.
+    target: the file is replaced atomically, never partially written
+    priority: high
+    rationale: Losing a user's list is the worst failure for a tool this small.

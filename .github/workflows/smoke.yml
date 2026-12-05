@@ -1,0 +1,41 @@
+name: smoke
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Install the pinned Forgia release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < FORGIA_VERSION)"
+          mkdir -p "$RUNNER_TEMP/bin"
+          # Release assets are bare binaries named forgia-<os>-<arch>
+          # (see the release job in the Forgia repository's CI workflow).
+          gh release download "$version" --repo Forgia-Labs/forgia \
+            --pattern forgia-linux-amd64 --output "$RUNNER_TEMP/bin/forgia"
+          chmod +x "$RUNNER_TEMP/bin/forgia"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Check the installed version matches FORGIA_VERSION
+        run: |
+          set -euo pipefail
+          expected="$(tr -d '[:space:]' < FORGIA_VERSION)"
+          actual="$(forgia version)"
+          echo "forgia version: $actual (expected $expected)"
+          case "$actual" in
+            *"$expected"*|*"${expected#v}"*) ;;
+            *) echo "version mismatch" >&2; exit 1 ;;
+          esac
+      - name: Smoke test
+        run: scripts/smoke-test.sh

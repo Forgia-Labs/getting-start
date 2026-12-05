@@ -1,0 +1,9 @@
+constraints:
+  - name: single-binary
+    type: technical
+    description: The tool ships as one executable with no runtime dependencies.
+    impact: No server process, no external database, no network access.
+  - name: platforms
+    type: technical
+    description: The tool must run on Linux and macOS.
+    impact: File locations and path handling avoid platform-specific features.
