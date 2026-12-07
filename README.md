@@ -20,7 +20,8 @@ implementation of the task list or of the notes store.
 - **Example 02: Forgia v0.9.0 or later.** Paired contracts, attempt records and the
   archive do not exist in v0.8.0.
 - `FORGIA_VERSION` names the Forgia release that CI installs, and is the lowest
-  version the smoke test accepts.
+  version the full smoke test accepts. `scripts/smoke-test.sh 01` accepts v0.8.0 or
+  later. The environment variable `FORGIA_VERSION` replaces either minimum.
 - Python 3 (standard library only) and bash.
 - Linux or macOS. Windows is not supported by Forgia's authoring tools.
 

@@ -5,8 +5,9 @@
 # usage: scripts/smoke-test.sh        both examples (example 02 needs v0.9.0+)
 #        scripts/smoke-test.sh 01     example 01 only (v0.8.0+)
 #
-# FORGIA_BIN selects the binary (default: forgia on PATH). The environment
-# variable FORGIA_VERSION replaces the minimum version of the FORGIA_VERSION file.
+# FORGIA_BIN selects the binary (default: forgia on PATH). The minimum version is
+# read from the FORGIA_VERSION file for both examples and is v0.8.0 for `01`. The
+# environment variable FORGIA_VERSION replaces either one.
 # The temporary work directory is created under TMPDIR and left in place.
 set -euo pipefail
 
@@ -19,7 +20,12 @@ esac
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RECORDED="$ROOT/examples/01-task-list/recorded"
 PAIRED="$ROOT/examples/02-paired-contract"
-MIN_VERSION="${FORGIA_VERSION:-$(tr -d '[:space:]' < "$ROOT/FORGIA_VERSION")}"
+if [ "$ONLY" = 01 ]; then
+  DEFAULT_MIN=v0.8.0   # example 01 is a v0.8 example, whatever release the file names
+else
+  DEFAULT_MIN="$(tr -d '[:space:]' < "$ROOT/FORGIA_VERSION")"
+fi
+MIN_VERSION="${FORGIA_VERSION:-$DEFAULT_MIN}"
 
 FORGIA_BIN="${FORGIA_BIN:-$(command -v forgia || true)}"
 if [ -z "$FORGIA_BIN" ] || [ ! -x "$FORGIA_BIN" ]; then

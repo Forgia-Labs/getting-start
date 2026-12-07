@@ -62,8 +62,8 @@ ADDED_V09 = [
     "forgia_vault_lifecycle_get",
 ]
 CATALOGS = {"v0.8": TOOLS_V08, "v0.9": sorted(TOOLS_V08 + ADDED_V09)}
-# Example 01 uses only the 15 tools of v0.8. Forgia v0.9 adds five tools and
-# changes none of the 15, so both complete catalogs are accepted.
+# Example 01 uses only the 15 tools of v0.8. Forgia v0.9 adds five tools and the
+# 15 tool names are unchanged, so both complete catalogs are accepted.
 TASK_LIST_CATALOGS = ["v0.8", "v0.9"]
 ARCH_FILES = [
     "system-context.yaml",
@@ -595,9 +595,12 @@ def run_scenario(forgia, root, a):
             tail = s.stderr_tail()
             if tail:
                 print("--- server stderr (last lines) ---\n%s--- end server stderr ---" % tail, file=sys.stderr)
+        return 1
+    finally:
+        # Also on an exception not listed above: never leave a server running.
+        if s is not None:
             for c in s.servers.values():
                 c.close()
-        return 1
     return 0
 
 
