@@ -43,7 +43,7 @@ v0.9.0 is an additive release. What matters for this repository:
   A v0.8 binary must not write a vault that has paired features.
 - **MCP clients:** the authoring server lists 20 tools instead of 15. The 15 earlier
   tool names are unchanged; a client that requires exactly 15 must accept the five new
-  ones.
+  ones. The ordinary server lists more tools too (contract, record and archive tools).
 
 The full list is in
 [Migrating to 0.9](https://forgia-labs.github.io/forgia/docs/getting-started/migrate-0-9)
@@ -107,7 +107,7 @@ starts with `--role coordinator`.
 | 6 | Decision (acceptance) | `forgia attempt decide`: `accepted` needs a delivered report and an `accept` review, from a decider not named as the executor |
 | 7 | [Finalization](https://forgia-labs.github.io/forgia/docs/cli/finalize), then close | `forgia sdd finalize` binds the accepted attempt, the decision and the contract revision, with a retrospective. `forgia lifecycle set FD-001 --to closed` closes the FD |
 | 8 | [Archive and release](https://forgia-labs.github.io/forgia/docs/cli/archive) | `forgia archive pack --all --prune`, then `archive release create r-1` pinning both items and `archive resolve --release r-1` |
-| 9 | Read back by `identity@revision` | A new server process reads `fd:FD-001@<rev>` and `sdd:FD-001/SDD-001@<rev>` with `archive_get`; the bytes equal the files that were in the vault before archiving |
+| 9 | Read back by `identity@revision` | A new server process reads three archived files with `archive_get` (`FD-001.json` from `fd:FD-001@<rev>`, and `SDD-001.json` and `finalization.json` from `sdd:FD-001/SDD-001@<rev>`); their bytes equal the files that were in the vault before archiving |
 
 **Finalize, close and archive are three separate steps**; none implies the next. Attempt
 records are immutable once written, and for a paired SDD the Work Log is the
@@ -115,7 +115,12 @@ records are immutable once written, and for a paired SDD the Work Log is the
 
 The replay does not exercise a rejected attempt and its retry, a cancelled SDD, a stale
 approval, the independence refusals, or `archive verify`, `extract`, `repack` and
-`recover`. For those, and for the same path on the CLI alone, see
+`recover`. Those are documented on the Forgia CLI pages:
+[lifecycle](https://forgia-labs.github.io/forgia/docs/cli/lifecycle) (stale approvals),
+[attempt](https://forgia-labs.github.io/forgia/docs/cli/attempt) (rejected attempts, retries
+and the independence refusals) and
+[archive](https://forgia-labs.github.io/forgia/docs/cli/archive) (`verify`, `extract`,
+`repack`, `recover`). For the same path on the CLI alone, see
 [Paired features](https://forgia-labs.github.io/forgia/docs/getting-started/paired-features)
 and the Forgia site's
 [paired contract walkthrough](https://forgia-labs.github.io/forgia/docs/examples/paired-contract),
@@ -125,7 +130,7 @@ which has a similar notes feature but is not a copy of this one.
 
 - **Demonstrated** (rerun it, no model, no network): that a real Forgia binary accepts
   the recorded inputs, refuses the early requests named above, writes the records,
-  archives the feature and returns the archived bytes.
+  archives the feature and returns the archived bytes of the three files it reads back.
 - **Illustrative** (placeholder content): every actor, approval, test result, review,
   acceptance and retrospective. Nobody implemented the task list or the notes store,
   ran their tests or reviewed them. Forgia records such claims; it does not verify them.
