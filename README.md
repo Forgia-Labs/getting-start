@@ -1,21 +1,54 @@
 # Forgia getting started: example repository
 
-A small, runnable companion to the Forgia documentation. It holds one example,
-`examples/01-task-list`, that shows what a Forgia planning run produces: an
-architecture, a bounded context, a Feature Design (FD) and a Software Design
-Document (SDD), all for a tiny command-line task list.
+A small, runnable companion to the Forgia documentation, kept up to date with
+**Forgia v0.9.0**. It holds two examples:
+
+- `examples/01-task-list` shows what a Forgia planning run produces: an
+  architecture, a bounded context, a Feature Design (FD) and a Software Design
+  Document (SDD), all for a tiny command-line task list. It uses the Markdown
+  layout of v0.8, which v0.9 calls *legacy*.
+- `examples/02-paired-contract` takes a tiny "notes" feature through paired
+  contracts (JSON for tools, Markdown for people), attempt records, finalization and
+  the archive.
 
 Forgia plans, validates and hands off. **It does not execute SDDs**: implementation
 is handed to an external environment of your choice. This repository contains no
-implementation of the task list.
+implementation of the task list or of the notes store.
 
 ## Requirements
 
-- **Forgia v0.8.0 or later** (the version pinned in `FORGIA_VERSION`). The native
-  authoring tools used here do not exist in earlier releases. Until v0.8.0 is
-  published, you must build Forgia from source and point `FORGIA_BIN` at the binary.
+- **Example 01: Forgia v0.8.0 or later.** The native authoring tools it uses do not
+  exist in earlier releases.
+- **Example 02: Forgia v0.9.0 or later.** Paired contracts, attempt records and the
+  archive do not exist in v0.8.0.
+- `FORGIA_VERSION` names the Forgia release that CI installs, and is the lowest
+  version the full smoke test accepts. `scripts/smoke-test.sh 01` accepts v0.8.0 or
+  later. The environment variable `FORGIA_VERSION` replaces either minimum.
+- A release binary, or a build that reports a version number: `go install` and a
+  plain `go build` report `forgia dev`, which the smoke test refuses. See
+  [Installation](https://forgia-labs.github.io/forgia/docs/getting-started/installation).
 - Python 3 (standard library only) and bash.
 - Linux or macOS. Windows is not supported by Forgia's authoring tools.
+
+## Coming from v0.8
+
+v0.9.0 is an additive release. What matters for this repository:
+
+- **Nothing is converted.** Legacy FDs and SDDs keep working, and paired contracts
+  are opt-in, feature by feature. Example 01 was written for v0.8.0 and its files are
+  unchanged: it runs on v0.8.0 and on v0.9.0.
+- **Example 02 is new** and needs v0.9.0: paired contracts, attempt records,
+  finalization and the archive. `FORGIA_VERSION` and CI moved to `v0.9.0`.
+- **Upgrade every machine and CI job before you create the first paired contract.**
+  A v0.8 binary must not write a vault that has paired features.
+- **MCP clients:** the authoring server lists 20 tools instead of 15. The 15 earlier
+  tool names are unchanged; a client that requires exactly 15 must accept the five new
+  ones. The ordinary server lists more tools too (contract, record and archive tools).
+
+The full list is in
+[Migrating to 0.9](https://forgia-labs.github.io/forgia/docs/getting-started/migrate-0-9)
+and the
+[v0.9.0 release notes](https://github.com/Forgia-Labs/forgia/blob/v0.9.0/docs/release-notes/v0.9.0.md).
 
 ## Quick start
 
@@ -31,9 +64,16 @@ If `forgia` is not on your `PATH`, or you built it yourself:
 FORGIA_BIN=/path/to/forgia scripts/smoke-test.sh
 ```
 
-The smoke test needs no network and no model. It creates a temporary project (never
-inside this checkout) and sends the checked-in recorded files to Forgia's real
-authoring server over MCP. It then:
+With Forgia v0.8.x, run example 01 only:
+
+```bash
+scripts/smoke-test.sh 01
+```
+
+The smoke test needs no network and no model. It creates temporary projects (never
+inside this checkout) in a temporary directory that it prints and leaves in place.
+For example 01 it sends the checked-in recorded files to Forgia's real authoring
+server over MCP. It then:
 
 - checks the server accepts them unchanged and validates them (`forgia_vault_validate`);
 - reads every artifact back through the server (`architecture_get`, `context_get`,
@@ -41,23 +81,73 @@ authoring server over MCP. It then:
   each returned revision equals the sha256 of the bytes written to disk;
 - runs `forgia validate` and `forgia status` on the resulting project.
 
-It prints `SMOKE TEST PASSED` and exits 0 on success. The recorded files are the
-input of the replay, so the test does not claim that a model or Forgia would produce
-them independently. On an older Forgia (initialize or `tools/list` fails, or the
-authoring tools are missing) it fails with "requires Forgia v0.8.0+ (authoring tools
-missing)". Any other failure prints its own error and the server's stderr.
+For example 02 it runs the steps of `examples/02-paired-contract/scenario.json`,
+described below. It prints `SMOKE TEST PASSED` and exits 0 on success. A binary older
+than the minimum is refused first, with "this smoke test requires Forgia vX.Y.Z or
+later". If you lower the minimum with `FORGIA_VERSION`, a server without the expected
+tools fails with "requires Forgia v0.8.0+ (authoring tools missing)" or, for example
+02, "requires Forgia v0.9.0+". Any other failure prints its own error and the server's
+stderr.
+
+## Example 02: from contract to archive
+
+One feature (`FD-001`) with one task (`SDD-001`). A **paired** FD or SDD is a folder
+holding `<ID>.json` (authoritative, for tools), `<ID>.md` (generated by Forgia, for
+people) and `lifecycle.json` (the stored status and its history). "Authoring" below is
+`forgia mcp serve --authoring`, "ordinary" is `forgia mcp serve`, which the replay
+starts with `--role coordinator`.
+
+| Step | Forgia concept | What the replay runs |
+|------|----------------|----------------------|
+| 1 | [Contract pair](https://forgia-labs.github.io/forgia/docs/cli/contract) | Authoring `contract_create` and `contract_validate` for the FD, later for the SDD. The SDD is first **refused** because the FD is not approved (`fd_not_approved`) |
+| 2 | [Lifecycle](https://forgia-labs.github.io/forgia/docs/cli/lifecycle) | `forgia lifecycle set`: FD `approved` (before the SDD pair is created; the approver and reviewer must not be named as the author), then SDD `ready`; `forgia contract export` gives the bundle to hand to an executor |
+| 3 | [Attempt](https://forgia-labs.github.io/forgia/docs/cli/attempt) | Ordinary `attempt_open` with the current contract revision. It is first **refused** while the SDD is not ready (`sdd_not_ready`) |
+| 4 | Executor report | `attempt_report`: what the executor *claims* it changed, tested and met |
+| 5 | Independent review | `attempt_review`, bound to the digest of that report. "Independent" means Forgia refuses a reviewer with the executor's declared name; it verifies no identity |
+| 6 | Decision (acceptance) | `forgia attempt decide`: `accepted` needs a delivered report and an `accept` review, from a decider not named as the executor |
+| 7 | [Finalization](https://forgia-labs.github.io/forgia/docs/cli/finalize), then close | `forgia sdd finalize` binds the accepted attempt, the decision and the contract revision, with a retrospective. `forgia lifecycle set FD-001 --to closed` closes the FD |
+| 8 | [Archive and release](https://forgia-labs.github.io/forgia/docs/cli/archive) | `forgia archive pack --all --prune`, then `archive release create r-1` pinning both items and `archive resolve --release r-1` |
+| 9 | Read back by `identity@revision` | A new server process reads three archived files with `archive_get` (`FD-001.json` from `fd:FD-001@<rev>`, and `SDD-001.json` and `finalization.json` from `sdd:FD-001/SDD-001@<rev>`); their bytes equal the files that were in the vault before archiving |
+
+**Finalize, close and archive are three separate steps**; none implies the next. Attempt
+records are immutable once written, and for a paired SDD the Work Log is the
+`WORKLOG.md` that Forgia generates from them (the replay does not inspect it).
+
+The replay does not exercise a rejected attempt and its retry, a cancelled SDD, a stale
+approval, the independence refusals, or `archive verify`, `extract`, `repack` and
+`recover`. Those are documented on the Forgia CLI pages:
+[lifecycle](https://forgia-labs.github.io/forgia/docs/cli/lifecycle) (stale approvals),
+[attempt](https://forgia-labs.github.io/forgia/docs/cli/attempt) (rejected attempts, retries
+and the independence refusals) and
+[archive](https://forgia-labs.github.io/forgia/docs/cli/archive) (`verify`, `extract`,
+`repack`, `recover`). For the same path on the CLI alone, see
+[Paired features](https://forgia-labs.github.io/forgia/docs/getting-started/paired-features)
+and the Forgia site's
+[paired contract walkthrough](https://forgia-labs.github.io/forgia/docs/examples/paired-contract),
+which has a similar notes feature but is not a copy of this one.
+
+## Demonstrated or illustrative
+
+- **Demonstrated** (rerun it, no model, no network): that a real Forgia binary accepts
+  the recorded inputs, refuses the early requests named above, writes the records,
+  archives the feature and returns the archived bytes of the three files it reads back.
+- **Illustrative** (placeholder content): every actor, approval, test result, review,
+  acceptance and retrospective. Nobody implemented the task list or the notes store,
+  ran their tests or reviewed them. Forgia records such claims; it does not verify them.
+- **Documented only, not run here:** planning with a model and handing an SDD to an
+  executor.
 
 ## Legend
 
-Everything in this repository is one of three kinds.
+Everything in the examples is one of three kinds.
 
-1. **Rerunnable command**: deterministic, same result every time. `scripts/smoke-test.sh`
+1. **Rerunnable command**: deterministic, same outcome every time. `scripts/smoke-test.sh`
    and `scripts/mcp_replay.py` are of this kind.
-2. **Checked-in recorded files**: files under `examples/01-task-list/recorded/`. They
-   were authored for this example, not captured from a planning-model run, and they
-   pass Forgia validation. They are the input of the smoke test. The FD approval in
-   them is a synthetic example approval, and the `created:` dates differ when you
-   replay.
+2. **Checked-in recorded files**: files under `examples/*/recorded/`. They were
+   authored for these examples, not captured from a planning-model run, and Forgia
+   accepts them. They are the input of the smoke test; the test does not claim that a
+   model or Forgia would produce them independently. Server-stamped dates, and the
+   digests that depend on them, may differ when you replay.
 3. **Agent-generated step**: a planning method run by a model through a harness you
    configure. It needs a configured planning profile, and its output varies from run
    to run. It is documented below and is never run by the smoke test.
@@ -69,13 +159,22 @@ Everything in this repository is one of three kinds.
 | `examples/01-task-list/BRIEF.md` | The input: a tiny generic project brief with placeholder data |
 | `examples/01-task-list/recorded/.forgia/` | Recorded example files, validated by the smoke test (6 architecture files, 1 context, FD-001, SDD-001) |
 | `examples/01-task-list/planning-profile.example.toml` | Example planning profile with placeholder values |
-| `scripts/mcp_replay.py` | Stdlib-only JSON-RPC client that replays the recorded files through the authoring server and reads them back |
+| `examples/02-paired-contract/BRIEF.md` | The input of example 02: a tiny generic "notes" brief (needs Forgia v0.9.0+) |
+| `examples/02-paired-contract/recorded/` | Recorded inputs only: FD and SDD contracts, report, review, decision, finalization and release name |
+| `examples/02-paired-contract/scenario.json` | The ordered tool calls and commands of example 02, with what each must return or refuse |
+| `scripts/mcp_replay.py` | Stdlib-only client that replays both examples: JSON-RPC to the servers and, for example 02, CLI commands |
 | `scripts/smoke-test.sh` | The clean-checkout check |
-| `FORGIA_VERSION` | The Forgia release this example is pinned to |
+| `FORGIA_VERSION` | The Forgia release CI installs |
+| `evidence/` | Dated records of smoke runs against released binaries |
 
 ## Redo the agent path yourself
 
-This is the agent-generated path (kind 3). Output will differ from the recorded files.
+This is the agent-generated path (kind 3), shown for example 01. Output will differ
+from the recorded files. It was not run to produce the evidence in this repository.
+
+In v0.9.0 the planning methods describe the paired layout next to the legacy one, so
+look at what was written: a paired FD is a folder `.forgia/fd/FD-001/`, a legacy one a
+Markdown file.
 
 1. Add a planning profile to your **user** config (`~/.config/forgia/config.toml`, or
    `$XDG_CONFIG_HOME/forgia/config.toml`), using
@@ -110,10 +209,18 @@ This is the agent-generated path (kind 3). Output will differ from the recorded 
 
 ## Documentation
 
+These pages follow the latest published Forgia documentation.
+
 - Getting started: https://forgia-labs.github.io/forgia/docs/getting-started
+- Installation: https://forgia-labs.github.io/forgia/docs/getting-started/installation
+- Paired features: https://forgia-labs.github.io/forgia/docs/getting-started/paired-features
+- Migrating to 0.9: https://forgia-labs.github.io/forgia/docs/getting-started/migrate-0-9
 - CLI reference: https://forgia-labs.github.io/forgia/docs/cli
 - MCP: https://forgia-labs.github.io/forgia/docs/mcp
 - Examples: https://forgia-labs.github.io/forgia/docs/examples
+- Release v0.9.0 (binaries): https://github.com/Forgia-Labs/forgia/releases/tag/v0.9.0
+- Optional, external: a BMAD workflow guide, kept in its own repository and not
+  needed by these examples: https://github.com/Forgia-Labs/getting-start-agent-workflow
 
 ## License
 

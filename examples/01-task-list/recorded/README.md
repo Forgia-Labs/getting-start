@@ -5,6 +5,9 @@ authored for this example. They were not captured from a planning-model run in t
 repository, and nothing here claims a model would reproduce them. They pass Forgia's
 validation.
 
+They were written for Forgia v0.8.0, in the layout that v0.9 calls *legacy*, and are
+unchanged: the same files replay on v0.9.0.
+
 `scripts/smoke-test.sh` sends these files, as input, to Forgia's real authoring
 server in a temporary project. It proves that the server accepts them unchanged,
 stores them and returns them exactly (architecture and context content, and the FD and

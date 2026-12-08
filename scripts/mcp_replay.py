@@ -1,19 +1,31 @@
 #!/usr/bin/env python3
-"""Replay the recorded Forgia authoring flow over MCP (stdlib only).
+"""Replay the recorded Forgia examples over MCP and the CLI (stdlib only).
 
-Usage: python3 -I scripts/mcp_replay.py --project-root DIR --recorded DIR
+Usage:
+  python3 -I scripts/mcp_replay.py --project-root DIR --recorded DIR
+  python3 -I scripts/mcp_replay.py --project-root DIR --recorded DIR \\
+      --scenario FILE --work-dir DIR
 
-Starts `$FORGIA_BIN mcp serve --authoring --project-root DIR`, speaks JSON-RPC
-over stdio and writes the recorded example into DIR/.forgia. The recorded files
-are the INPUT of this replay. After all writes, every artifact is read back
-through the server and checked (see verify_readback). No model, no network.
+Without --scenario (example 01): starts
+`$FORGIA_BIN mcp serve --authoring --project-root DIR`, speaks JSON-RPC over
+stdio and writes the recorded example into DIR/.forgia. After all writes, every
+artifact is read back through the server and checked (see verify_readback).
+
+With --scenario (example 02): runs the ordered steps of the scenario file, each
+an MCP tool call or a CLI command, with payloads taken from --recorded (see
+run_scenario). Filled-in payloads are written to --work-dir, never next to the
+recorded files.
+
+The recorded files are the INPUT of the replay. No model, no network.
 Exits 0 only if every step behaves exactly as expected.
 """
 import argparse
+import base64
 import hashlib
 import json
 import os
 import queue
+import re
 import subprocess
 import sys
 import threading
@@ -21,7 +33,9 @@ import threading
 READ_TIMEOUT = 30  # seconds to wait for each server response
 VERSION_HINT = "requires Forgia v0.8.0+ (authoring tools missing)"
 
-EXPECTED_TOOLS = sorted(
+# Authoring tool catalogs by Forgia release. A server must offer one of the
+# catalogs a replay accepts, exactly: a missing or an unknown tool fails.
+TOOLS_V08 = sorted(
     [
         "forgia_vault_init",
         "forgia_vault_authoring_context",
@@ -40,6 +54,17 @@ EXPECTED_TOOLS = sorted(
         "forgia_vault_validate",
     ]
 )
+ADDED_V09 = [
+    "forgia_vault_contract_create",
+    "forgia_vault_contract_get",
+    "forgia_vault_contract_update",
+    "forgia_vault_contract_validate",
+    "forgia_vault_lifecycle_get",
+]
+CATALOGS = {"v0.8": TOOLS_V08, "v0.9": sorted(TOOLS_V08 + ADDED_V09)}
+# Example 01 uses only the 15 tools of v0.8. Forgia v0.9 adds five tools and the
+# 15 tool names are unchanged, so both complete catalogs are accepted.
+TASK_LIST_CATALOGS = ["v0.8", "v0.9"]
 ARCH_FILES = [
     "system-context.yaml",
     "containers.yaml",
@@ -70,11 +95,14 @@ def check(cond, msg):
 
 
 class Client:
-    def __init__(self, forgia, root, stderr_path=None):
+    def __init__(self, forgia, root, stderr_path=None, serve_args=None):
         self.stderr_path = stderr_path
-        self.stderr_fh = open(stderr_path, "w") if stderr_path else subprocess.DEVNULL
+        self.stderr_fh = open(stderr_path, "w") if stderr_path else None  # None: inherit
+        if serve_args is None:
+            serve_args = ["--authoring", "--project-root", root]
         self.proc = subprocess.Popen(
-            [forgia, "mcp", "serve", "--authoring", "--project-root", root],
+            [forgia, "mcp", "serve"] + serve_args,
+            cwd=root,  # the ordinary server takes its project from the working directory
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=self.stderr_fh,
@@ -168,9 +196,8 @@ def find_one(directory, prefix):
     return os.path.join(directory, names[0])
 
 
-def run(c, recorded):
-    rec = os.path.join(recorded, ".forgia")
-
+def handshake(c):
+    """initialize, then return the sorted tool names of the server."""
     try:
         init = c.rpc(
             "initialize",
@@ -186,11 +213,27 @@ def run(c, recorded):
         names = sorted(t["name"] for t in c.rpc("tools/list")["result"]["tools"])
     except (Fail, KeyError, TypeError) as e:
         raise VersionFail("tools/list failed: %s" % e)
-    if names != EXPECTED_TOOLS:
-        missing = sorted(set(EXPECTED_TOOLS) - set(names))
-        extra = sorted(set(names) - set(EXPECTED_TOOLS))
-        raise VersionFail("tool set differs: missing=%s unexpected=%s" % (missing, extra))
-    print("ok tools/list: exactly 15 authoring tools")
+    return names
+
+
+def check_catalog(names, accepted):
+    """The server's tool set must equal one of the accepted catalogs."""
+    for label in accepted:
+        if names == CATALOGS[label]:
+            return label
+    # Report against the largest accepted catalog.
+    want = CATALOGS[accepted[-1]]
+    missing = sorted(set(want) - set(names))
+    extra = sorted(set(names) - set(want))
+    raise VersionFail("tool set differs: missing=%s unexpected=%s" % (missing, extra))
+
+
+def run(c, recorded):
+    rec = os.path.join(recorded, ".forgia")
+
+    label = check_catalog(handshake(c), TASK_LIST_CATALOGS)
+    note = "" if label == "v0.8" else " (plus the %d added in %s, not used here)" % (len(ADDED_V09), label)
+    print("ok tools/list: exactly %d authoring tools%s" % (len(TOOLS_V08), note))
 
     r = c.tool("forgia_vault_init", {"project_name": "Tasks", "document_language": "en"})
     check(r.get("created") is True and r.get("ready") is True, "vault_init: unexpected result %s" % r)
@@ -355,14 +398,230 @@ def verify_readback(c, recorded, sent, fd_body, sdd_body):
     print("ok server-rendered FD/SDD files equal the checked-in files (created line ignored)")
 
 
+# --- scenario replay (example 02) ---------------------------------------------
+
+PLACEHOLDER = re.compile(r"<([a-z0-9_]+)>")
+SELECTOR = re.compile(r"^(\w+)\[(\w+)=([^\]]+)\]$")
+
+
+def fill(value, variables):
+    """Replace <name> placeholders in strings, lists and objects."""
+    if isinstance(value, str):
+        def one(m):
+            check(m.group(1) in variables, "unknown placeholder <%s>" % m.group(1))
+            return variables[m.group(1)]
+        return PLACEHOLDER.sub(one, value)
+    if isinstance(value, list):
+        return [fill(v, variables) for v in value]
+    if isinstance(value, dict):
+        return {k: fill(v, variables) for k, v in value.items()}
+    return value
+
+
+def lookup(result, path):
+    """`a.b` or `items[identity=fd:X].item_revision` inside a result object."""
+    cur = result
+    parts = re.findall(r"[^.\[]+(?:\[[^\]]*\])?", path)
+    for part in parts:
+        m = SELECTOR.match(part)
+        if m:
+            name, key, want = m.groups()
+            found = [e for e in cur.get(name) or [] if e.get(key) == want]
+            check(len(found) == 1, "result has %d entries for %s" % (len(found), part))
+            cur = found[0]
+        else:
+            check(isinstance(cur, dict) and part in cur, "result has no key %r" % path)
+            cur = cur[part]
+    return cur
+
+
+def error_rules(error):
+    return [d.get("rule") for d in error.get("details") or []]
+
+
+def check_error(what, step, error):
+    check(error.get("code") == step["error"],
+          "%s: expected error '%s', got '%s': %s" % (what, step["error"], error.get("code"), error))
+    if "rule" in step:
+        check(step["rule"] in error_rules(error),
+              "%s: expected rule '%s', got %s" % (what, step["rule"], error_rules(error)))
+
+
+class Scenario:
+    def __init__(self, forgia, root, recorded, scenario_path, work_dir):
+        self.forgia = forgia
+        self.root = root
+        self.recorded = recorded
+        self.work_dir = work_dir
+        self.spec = json.loads(read(scenario_path))
+        self.variables = {}
+        if "vars" in self.spec:
+            self.variables.update(json.loads(read(os.path.join(recorded, self.spec["vars"]))))
+        self.servers = {}
+        self.pids = []
+        self.digests = {}
+        self.payloads = 0
+
+    def server(self, name):
+        """Start a server process on first use; `authoring` or ordinary mode."""
+        if name not in self.servers:
+            serve_args = None if name == "authoring" else ["--role", "coordinator"]
+            stderr = os.path.join(self.work_dir, "server-%s.stderr" % name)
+            c = Client(self.forgia, self.root, stderr, serve_args)
+            self.servers[name] = c
+            names = handshake(c)
+            if name == "authoring":
+                accepted = [self.spec["authoring_catalog"]]
+                check_catalog(names, accepted)
+                print("ok tools/list: exactly %d authoring tools" % len(names))
+            check(c.proc.pid not in self.pids, "server %s reuses an earlier process" % name)
+            self.pids.append(c.proc.pid)
+        return self.servers[name]
+
+    def close_servers(self):
+        for c in self.servers.values():
+            c.close()
+            check(c.proc.poll() is not None, "a server process did not exit")
+        self.servers = {}
+
+    def stderr_tail(self):
+        return "".join(c.stderr_tail() for c in self.servers.values())
+
+    def payload(self, name):
+        """A recorded payload with its placeholders filled in."""
+        text = read(os.path.join(self.recorded, name))
+        return fill(json.loads(text), self.variables)
+
+    def run(self):
+        for number, step in enumerate(self.spec["steps"], 1):
+            if "tool" in step:
+                what = "step %d %s %s" % (number, step["server"], step["tool"])
+                result = self.run_tool(what, step)
+            elif "command" in step:
+                what = "step %d forgia %s" % (number, " ".join(step["command"][:3]))
+                result = self.run_command(what, step)
+            elif "snapshot" in step:
+                for rel in step["snapshot"]:
+                    self.digests[rel] = sha256_file(os.path.join(self.root, ".forgia", rel))
+                print("ok step %d snapshot of %d files before archiving" % (number, len(step["snapshot"])))
+                continue
+            elif "pruned" in step:
+                for rel in step["pruned"]:
+                    check(not os.path.exists(os.path.join(self.root, ".forgia", rel)),
+                          "step %d: %s is still in the active vault after prune" % (number, rel))
+                print("ok step %d pruned from the active vault" % number)
+                continue
+            elif step.get("close_servers"):
+                self.close_servers()
+                print("ok step %d all servers closed" % number)
+                continue
+            else:
+                raise Fail("step %d: unknown kind %s" % (number, sorted(step)))
+
+            if "error" in step:
+                print("ok %s -> %s %s" % (what, step["error"], step.get("rule", "")))
+                continue
+            for key in step.get("keys", []):
+                check(key in result, "%s: result has no key %r" % (what, key))
+            for path, want in step.get("equals", {}).items():
+                got, want = lookup(result, path), fill(want, self.variables)
+                check(got == want, "%s: %s is %r, expected %r" % (what, path, got, want))
+            for var, path in step.get("capture", {}).items():
+                self.variables[var] = lookup(result, path)
+            if "digest_of" in step:
+                self.check_digest(what, step, result)
+            print("ok %s" % what)
+
+    def run_tool(self, what, step):
+        args = fill(step.get("args", {}), self.variables)
+        if "payload" in step:
+            args[step["payload"]["arg"]] = self.payload(step["payload"]["file"])
+        c = self.server(step["server"])
+        name = "forgia_vault_" + step["tool"]
+        if "error" in step:
+            reply = c.tool(name, args, expect_error=step["error"])
+            check_error(what, step, reply["error"])
+            return reply
+        return c.tool(name, args)
+
+    def run_command(self, what, step):
+        variables = dict(self.variables)
+        if "payload" in step:
+            self.payloads += 1
+            path = os.path.join(self.work_dir, "%02d-%s" % (self.payloads, step["payload"]["file"]))
+            with open(path, "x", encoding="utf-8") as fh:
+                json.dump(self.payload(step["payload"]["file"]), fh)
+            variables["payload"] = path
+        argv = [self.forgia] + fill(step["command"], variables) + ["--json"]
+        proc = subprocess.run(argv, cwd=self.root, capture_output=True, text=True, timeout=READ_TIMEOUT)
+        detail = "exit %d, stdout %s, stderr %s" % (proc.returncode, proc.stdout[:800], proc.stderr[-800:])
+        try:
+            reply = json.loads(proc.stdout)
+        except ValueError:
+            raise Fail("%s: no JSON output (%s)" % (what, detail))
+        if "error" in step:
+            check(proc.returncode != 0 and reply.get("ok") is False, "%s: expected a refusal (%s)" % (what, detail))
+            check_error(what, step, reply["error"])
+            return reply
+        check(proc.returncode == 0 and reply.get("ok") is True, "%s failed (%s)" % (what, detail))
+        return reply["result"]
+
+    def check_digest(self, what, step, result):
+        """The archived bytes equal the file that was in the vault before pruning."""
+        rel = step["digest_of"]
+        check(rel in self.digests, "%s: no snapshot of %s" % (what, rel))
+        check(result.get("digest_verified") is True, "%s: the server did not verify the digest" % what)
+        check(result.get("truncated") is False and result.get("offset") == 0, "%s: partial read" % what)
+        content = result["content"]
+        data = base64.b64decode(content) if result.get("encoding") == "base64" else content.encode("utf-8")
+        got = hashlib.sha256(data).hexdigest()
+        check(got == self.digests[rel], "%s: content digest %s differs from the file before archiving" % (what, got))
+        check(result.get("sha256") == got, "%s: reported sha256 differs from the content" % what)
+        check(result.get("size") == len(data), "%s: reported size differs from the content" % what)
+
+
+def run_scenario(forgia, root, a):
+    work_dir = os.path.abspath(a.work_dir)
+    s = None
+    try:
+        s = Scenario(forgia, root, os.path.abspath(a.recorded), a.scenario, work_dir)
+        s.run()
+        s.close_servers()
+    except (Fail, KeyError, TypeError, ValueError, OSError, subprocess.TimeoutExpired) as e:
+        print("FAIL: %s" % e, file=sys.stderr)
+        if s is not None:
+            if isinstance(e, VersionFail):
+                print("hint: requires Forgia %s+" % s.spec["min_version"], file=sys.stderr)
+            tail = s.stderr_tail()
+            if tail:
+                print("--- server stderr (last lines) ---\n%s--- end server stderr ---" % tail, file=sys.stderr)
+        return 1
+    finally:
+        # Also on an exception not listed above: never leave a server running.
+        if s is not None:
+            for c in s.servers.values():
+                c.close()
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--project-root", required=True)
     ap.add_argument("--recorded", required=True)
     ap.add_argument("--stderr-file", help="capture server stderr here; its tail is printed on failure")
+    ap.add_argument("--scenario", help="run the steps of this scenario file")
+    ap.add_argument("--work-dir", help="existing directory for filled-in payloads and server logs")
     a = ap.parse_args()
     forgia = os.environ.get("FORGIA_BIN", "forgia")
     root = os.path.abspath(a.project_root)
+    if a.scenario:
+        if not a.work_dir:
+            ap.error("--scenario requires --work-dir")
+        if os.sep in forgia:
+            forgia = os.path.abspath(forgia)
+        return run_scenario(forgia, root, a)
+    if os.sep in forgia:
+        forgia = os.path.abspath(forgia)  # the server runs in the project directory
     try:
         c = Client(forgia, root, a.stderr_file)
     except OSError as e:
