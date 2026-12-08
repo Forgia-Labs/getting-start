@@ -56,7 +56,7 @@ at_least() {
 }
 at_least "$VERSION_OUT" "$MIN_VERSION" || {
   echo "FAIL: this smoke test requires Forgia $MIN_VERSION or later, found: $VERSION_OUT" >&2
-  if [ "$ONLY" = all ]; then
+  if [ "$ONLY" = all ] && at_least "$VERSION_OUT" v0.8.0; then
     echo "hint: example 01 alone accepts Forgia v0.8.0 or later: scripts/smoke-test.sh 01" >&2
   fi
   exit 1
