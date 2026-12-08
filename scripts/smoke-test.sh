@@ -6,7 +6,7 @@
 #        scripts/smoke-test.sh 01     example 01 only (v0.8.0+)
 #
 # FORGIA_BIN selects the binary (default: forgia on PATH). The minimum version is
-# read from the FORGIA_VERSION file for both examples and is v0.8.0 for `01`. The
+# read from the FORGIA_VERSION file for the full run and is v0.8.0 for `01`. The
 # environment variable FORGIA_VERSION replaces either one.
 # The temporary work directory is created under TMPDIR and left in place.
 set -euo pipefail
@@ -56,6 +56,9 @@ at_least() {
 }
 at_least "$VERSION_OUT" "$MIN_VERSION" || {
   echo "FAIL: this smoke test requires Forgia $MIN_VERSION or later, found: $VERSION_OUT" >&2
+  if [ "$ONLY" = all ]; then
+    echo "hint: example 01 alone accepts Forgia v0.8.0 or later: scripts/smoke-test.sh 01" >&2
+  fi
   exit 1
 }
 
